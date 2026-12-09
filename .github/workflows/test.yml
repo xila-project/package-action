@@ -43,13 +43,17 @@ jobs:
         run: tests/run.sh
 
   package:
-    name: Package on ${{ matrix.runner }}
+    name: Package on ${{ matrix.runner }} with ${{ matrix.suite }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest]
+        suite: [ed25519+slh-dsa-sha2-128s]
+        include:
+          - runner: ubuntu-24.04
+            suite: ed25519
     steps:
       - name: "Setup | Checkout"
         uses: actions/checkout@v7.0.1
@@ -62,17 +66,21 @@ jobs:
         run: scripts/install.sh
         env:
           GITHUB_ACTION_PATH: ${{ github.workspace }}
-          XILA_PACKAGE_VERSION: "0.4.0"
+          XILA_PACKAGE_VERSION: "0.6.0"
 
       - name: "Setup | Generate a throwaway test key and a Wasm fixture"
         id: fixture
         shell: bash
         run: |
           set -euo pipefail
-          "$XILA_PACKAGE" key generate "$RUNNER_TEMP/test.seed" "$RUNNER_TEMP/test.pub"
+          "$XILA_PACKAGE" key generate "$RUNNER_TEMP/test.seed" "$RUNNER_TEMP/test.pub" --suite "$SUITE"
           key="$(base64 < "$RUNNER_TEMP/test.seed" | tr -d '\n')"
           echo "::add-mask::$key"
           echo "key=$key" >> "$GITHUB_OUTPUT"
+          # A raw 32-byte seed, as older releases of xila-package used, has no tag.
+          untagged="$(head -c 32 /dev/zero | base64 | tr -d '\n')"
+          echo "::add-mask::$untagged"
+          echo "untagged-key=$untagged" >> "$GITHUB_OUTPUT"
           # The smallest valid Wasm module: the magic number and the version.
           printf '\0asm\1\0\0\0' > "$RUNNER_TEMP/hello.wasm"
           mkdir -p "$RUNNER_TEMP/source/executables"
@@ -80,6 +88,7 @@ jobs:
           cp "$RUNNER_TEMP/hello.wasm" "$RUNNER_TEMP/source/executables/hello.wasm"
         env:
           XILA_PACKAGE: ${{ steps.install.outputs.executable }}
+          SUITE: ${{ matrix.suite }}
 
       - name: "Package | Signed package with a registry entry"
         id: signed
@@ -91,8 +100,7 @@ jobs:
           xila-version: "0.1"
           signing-key: ${{ steps.fixture.outputs.key }}
           output-directory: ${{ runner.temp }}/signed
-          registry-entry-url: https://example.org/test.hello-1.0.0-wasm32-wasip1.xpk
-          registry-publisher: test-key
+          registry-entry-url: https://example.org/example.test.hello-1.0.0-wasm32-wasip1.xpk
 
       - name: "Package | Unsigned package from an input directory"
         id: unsigned
@@ -100,6 +108,17 @@ jobs:
         with:
           input-directory: ${{ runner.temp }}/source
           output-directory: ${{ runner.temp }}/unsigned
+
+      - name: "Package | Refuse a signing key that is not a tagged seed"
+        id: untagged
+        uses: ./
+        with:
+          manifest: tests/fixtures/hello.json
+          executable: ${{ runner.temp }}/hello.wasm
+          executable-path: executables/hello.wasm
+          signing-key: ${{ steps.fixture.outputs.untagged-key }}
+          output-directory: ${{ runner.temp }}/untagged
+        continue-on-error: true
 
       - name: "Package | Refuse a mismatching Xila version"
         id: mismatch
@@ -117,15 +136,24 @@ jobs:
         run: |
           set -euxo pipefail
           test "$MISMATCH_OUTCOME" = failure
+          test "$UNTAGGED_OUTCOME" = failure
+          test ! -e "$RUNNER_TEMP/untagged"
           test -f "$UNSIGNED_PATH"
           test -z "$UNSIGNED_PUBLIC_KEY"
           test -f "$PACKAGE_PATH"
-          test "$(basename "$PACKAGE_PATH")" = test.hello-1.0.0-wasm32-wasip1.xpk
+          test "$(basename "$PACKAGE_PATH")" = example.test.hello-1.0.0-wasm32-wasip1.xpk
           if command -v sha256sum > /dev/null; then actual="$(sha256sum "$PACKAGE_PATH" | cut -d ' ' -f 1)"; else actual="$(shasum -a 256 "$PACKAGE_PATH" | cut -d ' ' -f 1)"; fi
           test "$actual" = "$PACKAGE_SHA256"
           "$XILA_PACKAGE" verify "$PACKAGE_PATH" "$RUNNER_TEMP/test.pub"
           cmp "$PUBLIC_KEY_PATH" "$RUNNER_TEMP/test.pub"
-          "$XILA_PACKAGE" registry verify "$REGISTRY_ENTRY_PATH" "$PACKAGE_PATH" "$RUNNER_TEMP/test.pub"
+          "$XILA_PACKAGE" registry verify "$REGISTRY_ENTRY_PATH" "$PACKAGE_PATH"
+          # The tagged public key file starts with the suite byte: 1 for ed25519 and 5 for the hybrid suite.
+          case "$SUITE" in
+            ed25519) expected_tag=1; expected_size=33 ;;
+            ed25519+slh-dsa-sha2-128s) expected_tag=5; expected_size=65 ;;
+          esac
+          test "$(wc -c < "$PUBLIC_KEY_PATH" | tr -d ' ')" = "$expected_size"
+          test "$(head -c 1 "$PUBLIC_KEY_PATH" | od -An -tu1 | tr -d ' ')" = "$expected_tag"
           # The action reports the executable it installed: absolute, runnable and the same release as the checks use.
           case "$ACTION_XILA_PACKAGE" in /*) ;; *) echo "xila-package-path is not absolute: $ACTION_XILA_PACKAGE"; exit 1 ;; esac
           test -x "$ACTION_XILA_PACKAGE"
@@ -143,5 +171,7 @@ jobs:
           ACTION_XILA_PACKAGE: ${{ steps.signed.outputs.xila-package-path }}
           UNSIGNED_XILA_PACKAGE: ${{ steps.unsigned.outputs.xila-package-path }}
           MISMATCH_OUTCOME: ${{ steps.mismatch.outcome }}
+          UNTAGGED_OUTCOME: ${{ steps.untagged.outcome }}
+          SUITE: ${{ matrix.suite }}
           UNSIGNED_PATH: ${{ steps.unsigned.outputs.package-path }}
           UNSIGNED_PUBLIC_KEY: ${{ steps.unsigned.outputs.public-key-path }}

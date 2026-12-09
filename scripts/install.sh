@@ -7,7 +7,7 @@ set -euo pipefail
 
 version="${XILA_PACKAGE_VERSION:?xila-package-version is empty}"
 if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-  echo "::error::xila-package-version must look like 0.4.0, got '$version'"
+  echo "::error::xila-package-version must look like 0.6.0, got '$version'"
   exit 1
 fi
 
