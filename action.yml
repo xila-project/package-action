@@ -19,7 +19,7 @@ inputs:
     required: false
     default: ""
   executable-path:
-    description: Bundle-relative path the executable takes in the package; it must equal the manifest's application entry point, such as `executables/hello.wasm`.
+    description: Bundle-relative path the executable takes in the package, such as `executables/hello.wasm`.
     required: false
     default: ""
   xila-version:
@@ -27,23 +27,19 @@ inputs:
     required: false
     default: ""
   signing-key:
-    description: Developer signing key, a base64 raw 32-byte Ed25519 seed, from a secret. Without it the package is built unsigned.
+    description: Package signing key, from a secret. It is the base64 of the tagged seed file that `xila-package key generate` writes. The seed names its suite (`ed25519` or `ed25519+slh-dsa-sha2-128s`) and the action signs with that suite. Without it the package is built unsigned.
     required: false
     default: ""
   output-directory:
-    description: Directory the package, its public key and its registry entry are written to.
+    description: Directory the package, its suite-tagged public key file and its registry entry are written to.
     required: false
     default: xila-package
   xila-package-version:
-    description: Release of `xila-package` to download from xila-project/package_manager, such as `0.4.0`. Its SHA-256 is verified.
+    description: Release of `xila-package` to download from xila-project/package_manager, such as `0.6.0`. Its SHA-256 is verified. Use 0.6.0 or later, because earlier releases do not read tagged seed and public key files.
     required: false
-    default: 0.4.0
+    default: 0.6.0
   registry-entry-url:
-    description: HTTPS address the package will be downloaded from. When set (with `signing-key` and `registry-publisher`), the registry entry JSON of the package is written next to it.
-    required: false
-    default: ""
-  registry-publisher:
-    description: Developer key identifier (`keys/developers/<id>.json` in xila-project/registry) for the registry entry.
+    description: HTTPS address the package will be downloaded from. When set (with `signing-key`), the registry entry JSON of the package is written next to it.
     required: false
     default: ""
 
@@ -55,7 +51,7 @@ outputs:
     description: SHA-256 of the package.
     value: ${{ steps.package.outputs.package-sha256 }}
   public-key-path:
-    description: Path of the raw public key matching `signing-key`; empty when unsigned.
+    description: Path of the suite-tagged public key file matching `signing-key` (one suite byte, then the key payload; 65 bytes for the hybrid suite); empty when unsigned.
     value: ${{ steps.package.outputs.public-key-path }}
   registry-entry-path:
     description: Path of the registry entry JSON; empty without `registry-entry-url`.
@@ -88,7 +84,6 @@ runs:
         INPUT_OUTPUT_DIRECTORY: ${{ inputs.output-directory }}
         INPUT_XILA_VERSION: ${{ inputs.xila-version }}
         INPUT_REGISTRY_ENTRY_URL: ${{ inputs.registry-entry-url }}
-        INPUT_REGISTRY_PUBLISHER: ${{ inputs.registry-publisher }}
 
     - name: Delete the signing key
       if: always()
