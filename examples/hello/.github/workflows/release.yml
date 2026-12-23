@@ -1,0 +1,51 @@
+name: Release package
+
+# Push the tag vX.Y.Z of the version in xila-package.json to build, sign and release the package.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Read the file name of the package
+        id: manifest
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(jq -er .version xila-package.json)"
+          jq -er '"file=\(.name)-\(.version)-\(.target).xpk"' xila-package.json >> "$GITHUB_OUTPUT"
+      - name: Build the application
+        run: |
+          rustup target add wasm32-wasip1
+          cargo build --locked --release --target wasm32-wasip1
+      - name: Package and sign
+        id: package
+        uses: xila-project/package-action@v1
+        with:
+          manifest: xila-package.json
+          executable: target/wasm32-wasip1/release/hello.wasm
+          executable-path: executables/hello.wasm
+          signing-key: ${{ secrets.XILA_SIGNING_KEY }}
+          registry-entry-url: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/${{ steps.manifest.outputs.file }}
+      - name: Create the release
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "$PACKAGE" "$PUBLIC_KEY" "$ENTRY"
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ steps.package.outputs.package-path }}
+          PUBLIC_KEY: ${{ steps.package.outputs.public-key-path }}
+          ENTRY: ${{ steps.package.outputs.registry-entry-path }}
+      - name: Print the values for the registry form
+        run: |
+          jq -er '"Archive URL: \(.archive.url)", "Archive SHA-256: \(.archive.sha256)", "Package public key: \(.package_key.public_key)"' "$ENTRY" | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          ENTRY: ${{ steps.package.outputs.registry-entry-path }}

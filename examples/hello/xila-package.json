@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/xila-project/package_manager/main/schemas/developer-manifest.schema.json",
+  "format_version": 3,
+  "name": "io.github.example-account.hello",
+  "version": "1.0.0",
+  "target": "wasm32-wasip1",
+  "xila_version": "0.1",
+  "capabilities": [],
+  "metadata": {
+    "summary": "Prints one line of text.",
+    "license": "Apache-2.0",
+    "source": "https://github.com/example-account/hello"
+  }
+}

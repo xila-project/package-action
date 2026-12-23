@@ -35,9 +35,9 @@ inputs:
     required: false
     default: xila-package
   xila-package-version:
-    description: Release of `xila-package` to download from xila-project/package_manager, such as `0.6.0`. Its SHA-256 is verified. Use 0.6.0 or later, because earlier releases do not read tagged seed and public key files.
+    description: Release of `xila-package` to download from xila-project/package_manager, such as `0.8.0`. Its SHA-256 is verified. Use 0.6.0 or later, because earlier releases do not read tagged seed and public key files.
     required: false
-    default: 0.6.0
+    default: 0.8.0
   registry-entry-url:
     description: HTTPS address the package will be downloaded from. When set (with `signing-key`), the registry entry JSON of the package is written next to it.
     required: false
