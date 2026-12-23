@@ -8,31 +8,31 @@ The action contains **no packaging logic**: it downloads a pinned release of
 closed on any difference), and runs it with your inputs. Packaging, signing and verification stay
 in `package_manager`.
 
-```yaml
-- uses: actions/checkout@v7
-- run: cargo build --release --target wasm32-wasip1
-- id: package
-  uses: xila-project/package-action@v1
-  with:
-    manifest: xila-package.json
-    executable: target/wasm32-wasip1/release/hello.wasm
-    executable-path: executables/hello.wasm
-    signing-key: ${{ secrets.XILA_SIGNING_KEY }}
-- uses: actions/upload-artifact@v7
-  with:
-    name: package
-    path: ${{ steps.package.outputs.package-path }}
-```
+The packages follow the current formats of Xila: developer manifest format 3, tagged keys, and
+registry entry format 5. The official registry accepts them when the key has the hybrid suite.
 
 ## Setup
 
-1. Generate a developer key once, locally: `xila-package key generate seed.key public.key`.
-   Register `public.key` in [xila-project/registry](https://github.com/xila-project/registry) as
-   your developer key; devices trust the repository key, never your developer key directly.
-2. Store the seed, base64 encoded (`base64 --wrap 0 seed.key`), as the repository secret
-   `XILA_SIGNING_KEY`. Keep the seed out of the repository.
-3. Write a developer manifest (`xila-package bundle init` creates one). Its application entry point
-   (such as `executables/hello.wasm`) is the `executable-path`.
+1. Copy the project in [`examples/hello`](examples/hello), or add its files `xila-package.json` and
+   [`.github/workflows/release.yml`](examples/hello/.github/workflows/release.yml) to your project.
+2. In `xila-package.json`, replace `example-account` and set your version and `metadata`. For the official
+   registry, use `io.github.<account>.<package>` with your GitHub account. `metadata.source` must
+   name your repository.
+3. Install `xila-package` from the
+   [releases of package_manager](https://github.com/xila-project/package_manager/releases).
+   Generate one key pair for each package identifier, on your computer and outside the repository:
+
+   ```sh
+   xila-package key generate package.seed package.pub --suite ed25519+slh-dsa-sha2-128s
+   base64 < package.seed | tr -d '\n'
+   ```
+
+   Always give `--suite`. Without it, the command makes an `ed25519` key, and the official registry
+   refuses a package that this key signed.
+4. Store the base64 text as the secret `XILA_SIGNING_KEY` of your repository. The seed file is
+   private. Keep a copy of it offline: each later version of the package needs the same key.
+
+The seed names its suite, so the action has no suite input. It refuses a seed without a suite tag.
 
 ## Inputs
 
@@ -43,13 +43,12 @@ Give either `input-directory`, or `manifest` with `executable` and `executable-p
 | `input-directory` | | Directory holding `xila-package.json` and every payload file |
 | `manifest` | | Developer manifest to package |
 | `executable` | | Built executable (such as a `.wasm` file) to ship |
-| `executable-path` | | Bundle-relative path of the executable; the manifest's entry point |
+| `executable-path` | | Bundle-relative path of the executable, such as `executables/hello.wasm` |
 | `xila-version` | | Minimum Xila version (`major.minor`) the manifest must declare; the job fails otherwise |
-| `signing-key` | | Base64 raw 32-byte Ed25519 seed, from a secret; without it the package is unsigned |
+| `signing-key` | | Base64 of the tagged seed file, from a secret; the seed selects the suite. Without it the package is unsigned |
 | `output-directory` | `xila-package` | Where the package, public key and registry entry are written |
-| `xila-package-version` | `0.4.0` | Release of `xila-package` to download (tag `xila-package-builder-vX.Y.Z`) |
-| `registry-entry-url` | | HTTPS address the package will be downloaded from; writes the registry entry JSON |
-| `registry-publisher` | | Developer key identifier for the registry entry (needed with `registry-entry-url`) |
+| `xila-package-version` | `0.8.0` | Release of `xila-package` to download (tag `xila-package-builder-vX.Y.Z`). Use 0.6.0 or later: earlier releases do not read tagged files |
+| `registry-entry-url` | | HTTPS address the package will be downloaded from; writes the registry entry JSON and checks it against the package |
 
 The signing key is written to a `0600` file in a private temporary directory, never logged, and
 deleted when the action ends, even on failure.
@@ -60,7 +59,7 @@ deleted when the action ends, even on failure.
 | --- | --- |
 | `package-path` | Path of the `.xpk` package (`<name>-<version>-<target>.xpk`) |
 | `package-sha256` | SHA-256 of the package |
-| `public-key-path` | Raw public key matching `signing-key` (empty when unsigned) |
+| `public-key-path` | Suite-tagged public key file matching `signing-key` (empty when unsigned) |
 | `registry-entry-path` | Registry entry JSON (empty without `registry-entry-url`) |
 | `xila-package-path` | Absolute path of the `xila-package` executable the action installed and checked, for later steps (verifying the package, building a registry entry) |
 
@@ -73,42 +72,73 @@ Later steps can reuse the installed executable instead of downloading it again:
     PACKAGE: ${{ steps.package.outputs.package-path }}
 ```
 
-## Examples
+## Example
 
-Publish a signed package to a release, with its registry entry:
+[`examples/hello`](examples/hello) is a complete project. When you push the tag `v1.0.0`, its
+workflow builds the application, signs the package and creates a GitHub release:
 
 ```yaml
+name: Release package
+
+# Push the tag vX.Y.Z of the version in xila-package.json to build, sign and release the package.
 on:
   push:
     tags: ["v*"]
 
+permissions:
+  contents: read
+
 jobs:
   package:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: cargo build --release --target wasm32-wasip1
-      - id: package
+      - name: Read the file name of the package
+        id: manifest
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(jq -er .version xila-package.json)"
+          jq -er '"file=\(.name)-\(.version)-\(.target).xpk"' xila-package.json >> "$GITHUB_OUTPUT"
+      - name: Build the application
+        run: |
+          rustup target add wasm32-wasip1
+          cargo build --locked --release --target wasm32-wasip1
+      - name: Package and sign
+        id: package
         uses: xila-project/package-action@v1
         with:
           manifest: xila-package.json
           executable: target/wasm32-wasip1/release/hello.wasm
           executable-path: executables/hello.wasm
           signing-key: ${{ secrets.XILA_SIGNING_KEY }}
-          registry-entry-url: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/hello-${{ github.ref_name }}-wasm32-wasip1.xpk
-          registry-publisher: my-developer-key
-      - run: gh release upload "$GITHUB_REF_NAME" "$PACKAGE" "$ENTRY"
+          registry-entry-url: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/${{ steps.manifest.outputs.file }}
+      - name: Create the release
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "$PACKAGE" "$PUBLIC_KEY" "$ENTRY"
         env:
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           PACKAGE: ${{ steps.package.outputs.package-path }}
+          PUBLIC_KEY: ${{ steps.package.outputs.public-key-path }}
+          ENTRY: ${{ steps.package.outputs.registry-entry-path }}
+      - name: Print the values for the registry form
+        run: |
+          jq -er '"Archive URL: \(.archive.url)", "Archive SHA-256: \(.archive.sha256)", "Package public key: \(.package_key.public_key)"' "$ENTRY" | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
           ENTRY: ${{ steps.package.outputs.registry-entry-path }}
 ```
 
-Build from a prepared directory instead:
+The last step prints the archive URL, the archive SHA-256 and the package public key. Give these
+values to the [submission form of the registry](https://github.com/xila-project/registry/issues/new?template=submit-package.yml).
+A maintainer reviews the first version of each package. A web page cannot download an archive from
+a GitHub release, but a device can.
+
+With `manifest` and `executable`, the package holds only the executable. To add shortcuts, resources
+or data files, prepare a directory with `xila-package.json` and these files, and use
+`input-directory`:
 
 ```yaml
 - uses: xila-project/package-action@v1
@@ -125,13 +155,21 @@ listed in [`checksums.txt`](checksums.txt), against the digest pinned by this ac
 and prints a warning. Runners supported: Linux (x64, arm64), macOS (arm64) and Windows (x64); the
 tests run on the first three.
 
-Reference the action by a release tag, or by full commit SHA to pin it.
+Use the tag `v1` to follow the compatible releases of this action. Use a tag `v1.Y.Z` or a full
+commit SHA to pin one release. The job gives your signing key to the action, so a full commit SHA is
+the safest reference.
 
 ## Development
 
 `tests/run.sh` tests the download and checksum script against a local release directory. CI also
-lints the scripts and workflows, then packages a tiny Wasm fixture with a throwaway key generated
-in the job and verifies the result with `xila-package`. No private key is ever committed.
+lints the scripts and workflows, then packages a small Wasm fixture with throwaway keys that the job
+generates (the hybrid suite on every runner, `ed25519` on one). `tests/registry.sh` gives the registry
+entry to a new registry with the package policy of the official one: it accepts the hybrid key and
+refuses the `ed25519` key. Another job builds and packages `examples/hello`. No private key is ever
+committed.
+
+To use a new default release of `xila-package`, change `xila-package-version` in `action.yml`, the
+version in `.github/workflows/test.yml` and in this file, and the digests in `checksums.txt`.
 
 Releases are tagged `vX.Y.Z`; the release workflow moves the major tag `vX` to the latest of its
 series.

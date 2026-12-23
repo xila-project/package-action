@@ -1,7 +1,7 @@
 # Release, asset, SHA-256 of the published xila-package archives (xila-project/package_manager).
 # scripts/install.sh fails when a downloaded archive does not match its line here, in addition to
 # the release's own .sha256 asset. Add the lines of a release when raising the default version.
-0.4.0 xila-package-aarch64-apple-darwin.tar.gz c4e073b19bfcc73929235e71f7d8f0e0c480864b023b0ae4a8473b942cec550a
-0.4.0 xila-package-aarch64-unknown-linux-gnu.tar.gz cd6b012d54c828534168bf80ba394a1384857953e6ba86005a9639170158f09b
-0.4.0 xila-package-x86_64-pc-windows-msvc.zip ee18a8d6266a07956097f2c200629b97dc9ada97471596a59e6ef6a439800a14
-0.4.0 xila-package-x86_64-unknown-linux-gnu.tar.gz 02905040ef0c241c0cb6b006b729a0ee255b66b7e38ff938c8c12dac5df18554
+0.8.0 xila-package-aarch64-apple-darwin.tar.gz 8ab84356b286dce3253d5afb81d115ee5d3ef25c0d2d6f34b8319adb0e6ff026
+0.8.0 xila-package-aarch64-unknown-linux-gnu.tar.gz 78e0aee6fd859f91a70997dd48dc9ad59b3f128ec006e597a79b81eeca7ffb13
+0.8.0 xila-package-x86_64-pc-windows-msvc.zip 26465467c55ad3fe8609a729110d03f764fd79d15b07fed60248b22b635dacac
+0.8.0 xila-package-x86_64-unknown-linux-gnu.tar.gz 49c09a6706437153ed4602930bb0d9725698530b22a248830923b43e3d15ea38

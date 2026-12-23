@@ -15,7 +15,6 @@ input_directory="${INPUT_INPUT_DIRECTORY:-}"
 output_directory="${INPUT_OUTPUT_DIRECTORY:-xila-package}"
 xila_version="${INPUT_XILA_VERSION:-}"
 registry_entry_url="${INPUT_REGISTRY_ENTRY_URL:-}"
-registry_publisher="${INPUT_REGISTRY_PUBLISHER:-}"
 key_directory="${RUNNER_TEMP:?}/xila-package-action-key"
 
 fail() {
@@ -46,7 +45,10 @@ if [[ -n "$xila_version" ]]; then
   [[ "$declared" == "$xila_version" ]] || fail "the manifest declares xila_version $declared, expected $xila_version"
 fi
 
-# The signing key is a base64 raw 32-byte Ed25519 seed. It only ever lives in a private file.
+# The signing key is the base64 of a tagged seed file, as `xila-package key generate` writes it.
+# The seed names its own suite (ed25519 or ed25519+slh-dsa-sha2-128s), so the script never reads or
+# converts it: xila-package derives the suite-tagged public key and signs. The seed only ever lives
+# in a private file.
 signing_arguments=()
 public_key=""
 cleanup() { rm -f "$key_directory/seed"; }
@@ -90,9 +92,9 @@ fi
 registry_entry_path=""
 if [[ -n "$registry_entry_url" ]]; then
   [[ -n "$public_key" ]] || fail "registry-entry-url needs a signing-key"
-  [[ -n "$registry_publisher" ]] || fail "registry-entry-url needs registry-publisher"
   registry_entry_path="$package.registry-entry.json"
-  "$xila_package" registry entry "$package" "$public_key" "$registry_publisher" "$registry_entry_url" "$registry_entry_path"
+  "$xila_package" registry entry "$package" "$public_key" "$registry_entry_url" "$registry_entry_path"
+  "$xila_package" registry verify "$registry_entry_path" "$package"
 fi
 
 if [[ -n "$public_key" ]]; then
