@@ -42,6 +42,10 @@ inputs:
     description: HTTPS address the package will be downloaded from. When set (with `signing-key`), the registry entry JSON of the package is written next to it.
     required: false
     default: ""
+  rotation-record:
+    description: Path of the newest rotation record of the package, such as `2.json` from `xila-package registry rotate`. Give it with `registry-entry-url` after a key rotation. The action takes the key generation of the registry entry from it, and fails when the record is for another package or another key.
+    required: false
+    default: ""
 
 outputs:
   package-path:
@@ -84,6 +88,7 @@ runs:
         INPUT_OUTPUT_DIRECTORY: ${{ inputs.output-directory }}
         INPUT_XILA_VERSION: ${{ inputs.xila-version }}
         INPUT_REGISTRY_ENTRY_URL: ${{ inputs.registry-entry-url }}
+        INPUT_ROTATION_RECORD: ${{ inputs.rotation-record }}
 
     - name: Delete the signing key
       if: always()

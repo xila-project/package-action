@@ -15,6 +15,7 @@ input_directory="${INPUT_INPUT_DIRECTORY:-}"
 output_directory="${INPUT_OUTPUT_DIRECTORY:-xila-package}"
 xila_version="${INPUT_XILA_VERSION:-}"
 registry_entry_url="${INPUT_REGISTRY_ENTRY_URL:-}"
+rotation_record="${INPUT_ROTATION_RECORD:-}"
 key_directory="${RUNNER_TEMP:?}/xila-package-action-key"
 
 fail() {
@@ -69,6 +70,19 @@ version="$(jq --raw-output '.version' "$manifest_file")"
 target="$(jq --raw-output '.target' "$manifest_file")"
 filename="$name-$version-$target.xpk"
 
+# The archive holds no rotation record, so the publisher gives it. The action takes the key
+# generation from the record and does not accept a number.
+generation_arguments=()
+if [[ -n "$rotation_record" ]]; then
+  [[ -n "$registry_entry_url" ]] || fail "rotation-record needs registry-entry-url"
+  [[ -f "$rotation_record" ]] || fail "rotation-record '$rotation_record' is not a file"
+  invalid_record="rotation-record '$rotation_record' is not a rotation record"
+  rotation_name="$(jq --exit-status --raw-output '.name' "$rotation_record")" || fail "$invalid_record"
+  [[ "$rotation_name" == "$name" ]] || fail "the rotation record is for the package $rotation_name, not for $name"
+  generation="$(jq --exit-status --raw-output '.generation' "$rotation_record")" || fail "$invalid_record"
+  generation_arguments=(--generation "$generation")
+fi
+
 bundle="$(mktemp -d "$RUNNER_TEMP/xila-package-bundle.XXXXXX")/bundle"
 mkdir -p "$output_directory"
 package="$output_directory/$filename"
@@ -93,8 +107,14 @@ registry_entry_path=""
 if [[ -n "$registry_entry_url" ]]; then
   [[ -n "$public_key" ]] || fail "registry-entry-url needs a signing-key"
   registry_entry_path="$package.registry-entry.json"
-  "$xila_package" registry entry "$package" "$public_key" "$registry_entry_url" "$registry_entry_path"
+  "$xila_package" registry entry "$package" "$public_key" "$registry_entry_url" "$registry_entry_path" \
+    ${generation_arguments[@]+"${generation_arguments[@]}"}
   "$xila_package" registry verify "$registry_entry_path" "$package"
+  # The generation is correct only for the key that the record introduces.
+  if [[ -n "$rotation_record" && "$(jq --raw-output '.package_key.public_key' "$registry_entry_path")" != "$(jq --raw-output '.new_key' "$rotation_record")" ]]; then
+    rm -f "$registry_entry_path"
+    fail "signing-key is not the new key of the rotation record '$rotation_record'. Give the newest rotation record of the package"
+  fi
 fi
 
 if [[ -n "$public_key" ]]; then

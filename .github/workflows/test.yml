@@ -78,6 +78,13 @@ jobs:
           key="$(base64 < "$RUNNER_TEMP/test.seed" | tr -d '\n')"
           echo "::add-mask::$key"
           echo "key=$key" >> "$GITHUB_OUTPUT"
+          # A rotation to a second key, and a copy of its record for another package.
+          "$XILA_PACKAGE" key generate "$RUNNER_TEMP/next.seed" "$RUNNER_TEMP/next.pub" --suite "$SUITE"
+          "$XILA_PACKAGE" registry rotate example.test.hello 2 "$RUNNER_TEMP/test.seed" "$RUNNER_TEMP/next.pub" "$RUNNER_TEMP/2.json"
+          jq '.name = "example.test.other"' "$RUNNER_TEMP/2.json" > "$RUNNER_TEMP/other.json"
+          next="$(base64 < "$RUNNER_TEMP/next.seed" | tr -d '\n')"
+          echo "::add-mask::$next"
+          echo "next-key=$next" >> "$GITHUB_OUTPUT"
           # A raw 32-byte seed, as older releases of xila-package used, has no tag.
           untagged="$(head -c 32 /dev/zero | base64 | tr -d '\n')"
           echo "::add-mask::$untagged"
@@ -132,6 +139,44 @@ jobs:
           output-directory: ${{ runner.temp }}/mismatch
         continue-on-error: true
 
+      - name: "Package | Registry entry after a key rotation"
+        id: rotated
+        uses: ./
+        with:
+          manifest: tests/fixtures/hello.json
+          executable: ${{ runner.temp }}/hello.wasm
+          executable-path: executables/hello.wasm
+          signing-key: ${{ steps.fixture.outputs.next-key }}
+          output-directory: ${{ runner.temp }}/rotated
+          registry-entry-url: https://example.org/example.test.hello-1.0.0-wasm32-wasip1.xpk
+          rotation-record: ${{ runner.temp }}/2.json
+
+      - name: "Package | Refuse a rotation record for another key"
+        id: other-key
+        uses: ./
+        with:
+          manifest: tests/fixtures/hello.json
+          executable: ${{ runner.temp }}/hello.wasm
+          executable-path: executables/hello.wasm
+          signing-key: ${{ steps.fixture.outputs.key }}
+          output-directory: ${{ runner.temp }}/other-key
+          registry-entry-url: https://example.org/example.test.hello-1.0.0-wasm32-wasip1.xpk
+          rotation-record: ${{ runner.temp }}/2.json
+        continue-on-error: true
+
+      - name: "Package | Refuse a rotation record of another package"
+        id: other-package
+        uses: ./
+        with:
+          manifest: tests/fixtures/hello.json
+          executable: ${{ runner.temp }}/hello.wasm
+          executable-path: executables/hello.wasm
+          signing-key: ${{ steps.fixture.outputs.next-key }}
+          output-directory: ${{ runner.temp }}/other-package
+          registry-entry-url: https://example.org/example.test.hello-1.0.0-wasm32-wasip1.xpk
+          rotation-record: ${{ runner.temp }}/other.json
+        continue-on-error: true
+
       - name: "Test | Verify the outputs and the package"
         shell: bash
         run: |
@@ -148,6 +193,16 @@ jobs:
           "$XILA_PACKAGE" verify "$PACKAGE_PATH" "$RUNNER_TEMP/test.pub"
           cmp "$PUBLIC_KEY_PATH" "$RUNNER_TEMP/test.pub"
           "$XILA_PACKAGE" registry verify "$REGISTRY_ENTRY_PATH" "$PACKAGE_PATH"
+          # The rotation record gives the generation, and the new entry follows the first one.
+          test "$(jq .package_key.generation "$ROTATED_ENTRY_PATH")" = 2
+          records="$RUNNER_TEMP/rotation-registry/rotations/example/test/hello"
+          mkdir -p "$records"
+          cp "$RUNNER_TEMP/2.json" "$RUNNER_TEMP/2.json.sig" "$records"
+          "$XILA_PACKAGE" registry check-rotation "$RUNNER_TEMP/rotation-registry" "$REGISTRY_ENTRY_PATH" "$ROTATED_ENTRY_PATH"
+          test "$OTHER_KEY_OUTCOME" = failure
+          test -z "$(find "$RUNNER_TEMP/other-key" -name '*.registry-entry.json')"
+          test "$OTHER_PACKAGE_OUTCOME" = failure
+          test ! -e "$RUNNER_TEMP/other-package"
           tests/registry.sh "$XILA_PACKAGE" "$PACKAGE_PATH" "$REGISTRY_ENTRY_PATH" "$SUITE"
           # The tagged public key file starts with the suite byte: 1 for ed25519 and 5 for the hybrid suite.
           case "$SUITE" in
@@ -170,6 +225,9 @@ jobs:
           PACKAGE_SHA256: ${{ steps.signed.outputs.package-sha256 }}
           PUBLIC_KEY_PATH: ${{ steps.signed.outputs.public-key-path }}
           REGISTRY_ENTRY_PATH: ${{ steps.signed.outputs.registry-entry-path }}
+          ROTATED_ENTRY_PATH: ${{ steps.rotated.outputs.registry-entry-path }}
+          OTHER_KEY_OUTCOME: ${{ steps.other-key.outcome }}
+          OTHER_PACKAGE_OUTCOME: ${{ steps.other-package.outcome }}
           ACTION_XILA_PACKAGE: ${{ steps.signed.outputs.xila-package-path }}
           UNSIGNED_XILA_PACKAGE: ${{ steps.unsigned.outputs.xila-package-path }}
           MISMATCH_OUTCOME: ${{ steps.mismatch.outcome }}
