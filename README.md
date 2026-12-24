@@ -30,9 +30,82 @@ registry entry format 5. The official registry accepts them when the key has the
    Always give `--suite`. Without it, the command makes an `ed25519` key, and the official registry
    refuses a package that this key signed.
 4. Store the base64 text as the secret `XILA_SIGNING_KEY` of your repository. The seed file is
-   private. Keep a copy of it offline: each later version of the package needs the same key.
+   private. Keep a copy of it offline: each later version of the package needs the same key, until you
+   [change the package key](#change-the-package-key).
 
 The seed names its suite, so the action has no suite input. It refuses a seed without a suite tag.
+
+## Change the package key
+
+A rotation record names the old and the new public key. The old seed signs it. The rotation
+record lets installed devices accept the new key. You make the record and the new registry entry
+on your computer, because the action does neither.
+
+You need the old seed file. Without it, you cannot sign a rotation record, and a device cannot
+upgrade an existing installation to the new key. In that case, open an issue in the
+[registry](https://github.com/xila-project/registry/issues).
+
+The first key of a package is generation 1. Each rotation adds 1, up to 33. The commands below
+change `io.github.example-account.hello` from generation 1 to generation 2 in version 1.1.0.
+
+1. Generate the new key pair outside the repository. A package with a hybrid key cannot go back
+   to an `ed25519` key.
+
+   ```sh
+   xila-package key generate next.seed next.pub --suite ed25519+slh-dsa-sha2-128s
+   ```
+
+2. Sign the rotation record with the old seed, here `package.seed`. The command writes `2.json`
+   and its signature `2.json.sig`.
+
+   ```sh
+   xila-package registry rotate io.github.example-account.hello 2 package.seed next.pub 2.json
+   ```
+
+3. Replace the secret `XILA_SIGNING_KEY` with the base64 text of the new seed:
+
+   ```sh
+   base64 < next.seed | tr -d '\n'
+   ```
+
+4. Set the new version in `xila-package.json` and release it as usual.
+5. Make the registry entry again. The entry that the action writes names generation 1, so do not
+   submit it. Download the `.xpk` file of the release, then give the generation:
+
+   ```sh
+   xila-package registry entry io.github.example-account.hello-1.1.0-wasm32-wasip1.xpk next.pub \
+     https://github.com/example-account/hello/releases/download/v1.1.0/io.github.example-account.hello-1.1.0-wasm32-wasip1.xpk \
+     1.1.0.json --generation 2
+   ```
+
+6. Open a pull request in the [registry](https://github.com/xila-project/registry) with these
+   files. A maintainer reviews each key change. The submission form does not accept it.
+
+   - `rotations/io/github/example-account/hello/2.json`
+   - `rotations/io/github/example-account/hello/2.json.sig`
+   - `packages/io/github/example-account/hello/1.1.0.json`
+
+Before you open the pull request, you can check the chain. Put the two rotation files in your
+clone of the registry, then run the check with the last entry of the old key and the new entry:
+
+```sh
+xila-package registry check-rotation ./registry 1.0.0.json 1.1.0.json
+```
+
+Keep the new seed offline and private. After the registry accepts the rotation record, use the
+submission form for later versions. The registry workflow reads the record and writes the correct
+generation. The entry file that the action attaches to a release still names generation 1.
+
+A device that installs from a registry gets the rotation record from there. A device that
+installed the package from a file with `--public-key` needs the new public key and the record.
+Put `2.json.sig` beside `2.json`, then run:
+
+```sh
+sudo package upgrade <package>.xpk --public-key next.pub --rotation 2.json
+```
+
+The [registry trust chain](https://github.com/xila-project/package_manager/blob/main/documentation/registry-trust.md#later-publications-and-rotation)
+describes the rules.
 
 ## Inputs
 
