@@ -125,7 +125,7 @@ Give either `input-directory`, or `manifest` with `executable` and `executable-p
 | `xila-version` | | Minimum Xila version (`major.minor`) the manifest must declare; the job fails otherwise |
 | `signing-key` | | Base64 of the tagged seed file, from a secret; the seed selects the suite. Without it the package is unsigned |
 | `output-directory` | `xila-package` | Where the package, public key and registry entry are written |
-| `xila-package-version` | `0.8.0` | Release of `xila-package` to download (tag `xila-package-builder-vX.Y.Z`). Use 0.6.0 or later: earlier releases do not read tagged files |
+| `xila-package-version` | `0.11.0` | Release of `xila-package` to download (tag `xila-package-builder-vX.Y.Z`). Use 0.6.0 or later: earlier releases do not read tagged files |
 | `registry-entry-url` | | HTTPS address the package will be downloaded from; writes the registry entry JSON and checks it against the package |
 | `rotation-record` | | Newest rotation record after a [key rotation](#change-the-package-key); gives the key generation of the registry entry |
 
