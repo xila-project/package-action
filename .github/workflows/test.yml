@@ -67,7 +67,7 @@ jobs:
         run: scripts/install.sh
         env:
           GITHUB_ACTION_PATH: ${{ github.workspace }}
-          XILA_PACKAGE_VERSION: "0.8.0"
+          XILA_PACKAGE_VERSION: "0.11.0"
 
       - name: "Setup | Generate a throwaway test key and a Wasm fixture"
         id: fixture
